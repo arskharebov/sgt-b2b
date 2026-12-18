@@ -13,6 +13,13 @@
 #back:hover{background:#eadbff}#localInfo{font-size:13px;overflow-wrap:anywhere}#localInfo.warn{color:#a63c16}
 #clearData{font-size:13px}.late{grid-template-columns:repeat(3,1fr)}.late .label{font-size:15px}
 @media(max-width:850px){.late{grid-template-columns:1fr}.late button{border-left:0}.late{gap:4px}#back{width:100%}}
+.fleet{margin-top:16px;padding:17px 19px;border-radius:13px;border:1px solid #e6daf7;background:#f9f7fe}
+.fleet h3{font-size:18px;margin:0 0 4px;letter-spacing:-.3px}.packStats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:14px 0}
+.packStats>div{display:grid;gap:4px;padding:11px 14px;border:1px solid #ece8f3;border-radius:11px;background:white;min-width:0;overflow-wrap:anywhere}
+.packStats>div:nth-child(n+3){background:#eee5ff;color:#6124a5;border-color:#e4d4fa}
+.packStats strong{font-size:23px;letter-spacing:-.5px}.packStats small{color:#5d5a74}.fleetNote{border-top:1px solid #e6def1;padding-top:8px;margin-top:8px}.partial{color:#a65112}.good{color:#057059}
+#packMessage{font-weight:600;color:#6b38af}.packItem{display:grid;gap:6px;padding:12px 8px;width:100%;border:0;border-bottom:1px solid var(--line);text-align:left}.packItem b{color:#6827bc}.packInputs{display:grid;gap:12px;grid-template-columns:1fr 1fr}.packInputs input{display:block;width:100%;margin-top:5px}
+@media(max-width:850px){.packStats{grid-template-columns:1fr 1fr}.packStats strong{font-size:18px}.fleet{padding:12px}.packStats>div{padding:9px}.fleet button{font-size:13px}}
 </style></head>
 <body>
 <header><div class="wrap spread top"><div class="row"><div class="brand"><span class="wb">WB</span> B2B</div><nav><button id="home" class="sel">Обзор</button><button id="registry">Детализация</button></nav></div><div class="row headtools"><small class="source" id="source"></small><button class="help" id="help" title="Как считаются показатели" aria-label="Как считаются показатели">?</button><button class="primary" id="load">Загрузить Excel</button><input id="file" type="file" hidden accept=".xlsx"></div></div></header>
@@ -27,7 +34,13 @@
 <div class="section spread"><h2>Структура заказов</h2><div class="tabs" id="basis"><button class="sel" data-basis="count">Количество</button><button data-basis="money">Сумма, ₽</button></div></div>
 <div class="grid mainGrid" id="first"></div><div class="grid extra" id="charts"></div>
 </div>
-<section class="card panel" id="details" hidden><button id="back">Назад к обзору</button><div class="spread"><div><h2 id="dtitle">Детализация</h2><p class="sub" id="dsummary"></p></div><div class="row"><input type="search" class="search" id="search" placeholder="Поиск по RID, счёту, товару…" aria-label="Поиск по строкам"><button id="export">Скачать CSV</button></div></div><div class="row chips" id="chips"></div><div class="tablewrap" id="table"></div><div class="spread foot"><small id="range"></small><div class="row"><button id="prev">Предыдущая страница</button><button id="next">Следующая страница</button></div></div></section>
+<section class="card panel" id="details" hidden><button id="back">Назад к обзору</button><div class="spread"><div><h2 id="dtitle">Детализация</h2><p class="sub" id="dsummary"></p></div><div class="row"><input type="search" class="search" id="search" placeholder="Поиск по RID, счёту, товару…" aria-label="Поиск по строкам"><button id="export">Скачать CSV</button></div></div><div class="row chips" id="chips"></div><section class="fleet" aria-label="Расчёт транспорта">
+<div class="spread"><div><h3 id="fleetTitle">Транспорт для доставки</h3><div id="packCount"></div></div><div class="row"><button id="packList">По артикулам</button><button id="stopFleet" hidden>Остановить</button><button class="primary" id="calcFleet">Рассчитать транспорт</button></div></div>
+<div class="packStats" id="packStats" hidden></div>
+<div class="sub" role="status" id="packMessage" hidden></div><div class="sub" id="packHint"></div>
+<div class="sub fleetNote">Оценка при совместной загрузке всей выборки, без учёта адресов, складов и укладки. Склад обрабатывает позиции отдельно: на каждый RID может приехать своя машина.</div>
+</section>
+<div class="tablewrap" id="table"></div><div class="spread foot"><small id="range"></small><div class="row"><button id="prev">Предыдущая страница</button><button id="next">Следующая страница</button></div></div></section>
 <div class="spread extra"><span id="localInfo" role="status"></span><button class="link" hidden id="clearData">Удалить сохранённую выгрузку</button></div>
 <div class="fine spread"><span id="method"></span><button class="link" id="save">Сохранить HTML с данными</button></div>
 </main>
@@ -130,6 +143,7 @@ function choices(id,all,label){
  const el=$(id);el.innerHTML='<option value="">'+label+'</option>'+unique(all.map(x=>x[id])).sort((a,b)=>a.localeCompare(b,'ru')).map(x=>'<option>'+esc(x)+'</option>').join('')
 }
 function use(data){
+ stopPacks();packRows=[];packNotice='';packErrors.clear();
  const next=convert(data.data);rows=next;snap=data;
  const dates=rows.map(x=>x.date).sort();minDate=dates[0];maxDate=dates.at(-1);
  $('source').textContent=data.demo?'Демонстрационные данные':('Выгрузка · '+date(data.loaded));$('source').title=data.name;
@@ -139,6 +153,7 @@ function use(data){
 function reset(){for(const key in names)$(key).value='';$('start').value=minDate;$('end').value=maxDate;$('search').value='';drill=null;page=0;selectTab('quick','days','0');render()}
 function selectTab(id,k,x){for(const btn of $(id).children)btn.classList.toggle('sel',btn.dataset[k]===x)}
 function view(on){
+ if(!on)stopPacks();
  detailMode=on;$('overview').hidden=on;$('details').hidden=!on;$('registry').classList.toggle('sel',on);$('home').classList.toggle('sel',!on);$('units').hidden=on;
  if(!on){drill=null;$('search').value=''}
 }
@@ -233,9 +248,162 @@ function timeline(){
  }
  return title+out+'</svg></div></section>'
 }
-const cols=[0,7,13,9,15,4,3,17,16,10,6,5,8,1,11,12,2,14,18,19],headers=[...fields,'Опоздание, дн.','Категория','Город'];headers[6]='SRID';headers[15]='Сумма, ₽';headers[8]='Артикул';
-function cell(x,k){return k===17?daysLate(x):k===18?x.category:k===19?x.city:k===15?x.money:x.raw[k]}
-function textCell(x,k){let val=cell(x,k);return [0,1,3,4].includes(k)?date(val):k===15?n(val):k===17?(eligible(x)?val:'—'):val||'—'}
+  function field(text,label,weight=false){
+    const units=weight?'кг|kg|г':'см|мм|cm|mm|м';
+    const re=new RegExp(label+'(?:\\s*\\((?:'+units+')\\))?\\s*[:|·.\\s]*([0-9]+(?:[.,][0-9]+)?)\\s*('+units+')(?![а-яa-z])','igu');
+    const found=[...new Set(Array.from(text.matchAll(re),m=>Number(m[1].replace(',','.'))*({'мм':0.1,'mm':0.1,'м':100,'г':0.001}[m[2].toLowerCase()]||1)))];
+    return found.length===1 && found[0]>0 ? found[0]:null;
+  }
+  function parse(text){return {l:field(text,'длина упаковки'),w:field(text,'ширина упаковки'),h:field(text,'высота упаковки'),kg:field(text,'вес с упаковкой',true)}}
+
+const mediaBounds=[143,287,431,719,1007,1061,1115,1169,1313,1601,1655,1919,2045,2189,2405,2621,2837,3053,3269,3485,3701,3917,4133,4349,4565,4877,5189,5501,5813,6125,6437,6749,7061,7373,7685,7997,8309,8741,9173,9605,10373,11141,11909,12677,13445,14213,14981,15749,16517,17285,18053,18821,19589,20357,21125,21893,22661,23429,24197,24965,25733,26501,27269,28037,28805];
+let wbMap,routeRequest;
+async function jsonWB(url,ms){
+  const c=new AbortController(),t=setTimeout(()=>c.abort(),ms);
+  try{const r=await fetch(url,{signal:c.signal,credentials:'omit',referrerPolicy:'no-referrer'});if(!r.ok)throw Object.assign(Error('WB: HTTP '+r.status),{status:r.status});return await r.json()}finally{clearTimeout(t)}
+}
+async function readPublicCard(id){
+  if(!/^[1-9]\d{0,9}$/.test(id))throw Error('Некорректный артикул');
+  const vol=Math.floor(Number(id)/100000),part=Math.floor(Number(id)/1000);
+  try{routeRequest??=jsonWB('https://cdn.wbbasket.ru/api/v3/upstreams',3500).then(r=>r.origin.mediabasket_route_map.find(r=>r.method==='range').hosts);wbMap=await routeRequest}catch{}
+  let host=wbMap?.find(r=>vol>=r.vol_range_from&&vol<=r.vol_range_to)?.host;
+  if(!host){const i=mediaBounds.findIndex(x=>vol<=x);if(i<0)throw Error('Не найден сервер карточки WB');host='basket-'+String(i+1).padStart(2,'0')+'.wbbasket.ru'}
+  if(!/^basket-\d+\.wbbasket\.ru$/.test(host))throw Error('Неизвестный сервер WB');
+  const p=await jsonWB('https://'+host+'/vol'+vol+'/part'+part+'/'+id+'/info/ru/card.json',9000);
+  if(String(p.nm_id)!==id)throw Error('Артикул в ответе WB не совпал');
+  const opts=[...(p.options||[]),...(p.grouped_options||[]).flatMap(g=>g.options||[])];
+  const rows=opts.filter(o=>/^(?:(?:длина|ширина|высота) упаковки|вес с упаковкой)(?:\s*\([^)]+\))?$/i.test(o.name)).map(o=>o.name+' '+o.value);
+  return parse(rows.join('\n'));
+}
+const packFields=['l','w','h','kg'];
+const complete=d=>!!d&&packFields.every(k=>Number.isFinite(d[k])&&d[k]>0)&&Number.isFinite(d.l*d.w*d.h);
+const litres=d=>d.l*d.w*d.h/1000;
+const fmtPack=v=>v.toLocaleString('ru-RU',{maximumFractionDigits:3});
+const volumeLabel=v=>v>0&&v<.001?'<0,001':fmtPack(v);
+const validArticle=id=>/^[1-9]\d{0,9}$/.test(id);
+let packCache=new Map(),packJob=null,packRows=[],packNotice='',packErrors=new Map(),packSaving=Promise.resolve();
+const packaging=id=>packCache.get(id);
+function slotEstimate(boxes,payload){
+ // First fit decreasing: each package stays in a single vehicle.
+ const sorted=boxes.map(b=>({...b,score:Math.max(b.litres/20000,b.kg/payload)})).sort((a,b)=>b.score-a.score||b.litres-a.litres);
+ const trucks=[];let oversize=0;
+ for(const b of sorted){
+  if(b.litres>20000||b.kg>payload){oversize++;continue}
+  let t=trucks.find(t=>t.l+b.litres<=20000+1e-8&&t.kg+b.kg<=payload+1e-9);
+  if(!t){t={l:0,kg:0};trucks.push(t)}
+  t.l+=b.litres;t.kg+=b.kg
+ }
+ return {trips:trucks.length,oversize}
+}
+function computeLoad(items){
+ const boxes=[];let kg=0,L=0;
+ for(const x of items){
+  const d=packaging(x.raw[8]);if(!complete(d))continue;
+  const v=litres(d);boxes.push({litres:v,kg:d.kg});L+=v;kg+=d.kg
+ }
+ return {known:boxes.length,total:items.length,kg,L,options:[1500,3000].map(p=>slotEstimate(boxes,p))}
+}
+function persistPacks(){
+ const values=Array.from(packCache);
+ packSaving=packSaving.catch(()=>{}).then(()=>storage('put',values,storageKey+':packages')).catch(()=>{
+  packNotice='Не удалось сохранить ВГХ в браузере. Расчёт доступен до закрытия страницы.';
+  if(detailMode)paintLoad()
+ });return packSaving
+}
+function stopPacks(){
+ if(!packJob)return;
+ packJob.stopped=true;packJob=null;packNotice='Загрузка остановлена. Уже полученные данные учтены.';
+ persistPacks()
+}
+function paintLoad(){
+ const a=computeLoad(packRows),ids=unique(packRows.map(x=>x.raw[8])),unknown=ids.filter(id=>!complete(packaging(id))&&validArticle(id));
+ $('calcFleet').disabled=!unknown.length||!!snap.demo||!!packJob;
+ $('calcFleet').hidden=!!packJob||(!unknown.length&&!!a.total);
+ $('calcFleet').textContent=a.known?'Дозагрузить ВГХ ('+unknown.length+')':'Рассчитать транспорт';
+ $('stopFleet').hidden=!packJob;$('packList').disabled=!a.total;
+ $('fleetTitle').textContent='Транспорт для доставки';
+ $('packCount').textContent='Учтено '+n(a.known)+' из '+n(a.total)+' поз. · Артикулов: '+n(ids.length);
+ $('packCount').className=a.known===a.total?'good':'partial';
+ $('packMessage').textContent=snap.demo?'Для расчёта выберите Excel с реальными артикулами.':packJob?'Получаем ВГХ из WB: '+packJob.done+' из '+packJob.total+' артикулов…':packNotice;
+ $('packMessage').hidden=!$('packMessage').textContent;
+ const partial=a.known<a.total;
+ $('packHint').textContent=!a.total?'Измените фильтры для расчёта.':partial?(a.known?'Неполный расчёт. Не учтено позиций: '+(a.total-a.known)+'. ':'')+'Для получения ВГХ в WB передаются только артикулы. Недостающие данные можно указать вручную.':'Вся выборка с учётом поиска, включая остальные страницы.';
+ $('packStats').hidden=!a.known;
+ if(!a.known){$('packStats').innerHTML='';return}
+ const tile=(title,value,note)=>'<div><small>'+title+'</small><strong>'+esc(value)+'</strong><small>'+esc(note)+'</small></div>';
+ $('packStats').innerHTML=tile('Объём с упаковкой',volumeLabel(a.L)+' л',volumeLabel(a.L/1000)+' м³')+tile('Вес с упаковкой',volumeLabel(a.kg)+' кг',volumeLabel(a.kg/1000)+' т')+a.options.map((o,i)=>tile('20 м³ · '+(i?'3':'1,5')+' т',o.oversize?'Не подходит':'≈ '+n(o.trips)+' '+(o.trips%10===1&&o.trips%100!==11?'рейс':o.trips%10>=2&&o.trips%10<=4&&!(o.trips%100>=12&&o.trips%100<=14)?'рейса':'рейсов'),o.oversize?'Не помещается, шт.: '+o.oversize:'Один рейс на машину')).join('')
+}
+function updateLoad(items){
+ const changed=packRows.length!==items.length||packRows.some((x,i)=>items[i]!==x);
+ if(changed){
+  const selected=new Set(items.map(x=>x.rid));
+  if(packJob&& (selected.size!==packRows.length||packRows.some(x=>!selected.has(x.rid))))stopPacks();
+  if(!packJob)packNotice='';
+ }
+ packRows=items;paintLoad()
+}
+async function requestPackages(){
+ if(packJob||snap.demo)return;
+ const ids=unique(packRows.map(x=>x.raw[8])).filter(id=>validArticle(id)&&!complete(packaging(id)));
+ if(!ids.length)return;
+ const job={total:ids.length,done:0,stopped:false,fail:0,blocked:false};packJob=job;packNotice='';paintLoad();
+ let pointer=0;
+ async function worker(){
+  while(!job.stopped&&!job.blocked&&pointer<ids.length){
+   const id=ids[pointer++];
+   try{
+    const values=await readPublicCard(id);
+    if(job.stopped)return;
+    if(!packaging(id)?.manual)packCache.set(id,{...values,ts:Date.now()});
+    packErrors.delete(id);job.fail=0
+   }catch(e){
+    if(job.stopped)return;
+    packErrors.set(id,'WB не вернул данные');
+    if([403,429].includes(e.status)||++job.fail>=5)job.blocked=true
+   }
+   job.done++;
+   if(job.done%10===0)persistPacks();
+   if(job.done%3===0||job.total<10)paintLoad();
+   if(pointer<ids.length)await new Promise(r=>setTimeout(r,300))
+  }
+ }
+ await Promise.all([worker(),worker(),worker()]);
+ if(job.stopped)return;
+ packJob=null;
+ packNotice=job.blocked?'WB ограничил доступ или недоступен. Повторите позже либо введите ВГХ вручную.':ids.some(id=>!complete(packaging(id)))?'По части артикулов нет полных ВГХ. Проверьте список «По артикулам».':'';
+ persistPacks();showTable()
+}
+function packEditor(id){
+ const d=packaging(id)||{},item=packRows.find(x=>x.raw[8]===id);
+ if(!item||!validArticle(id))return;
+ modal('Артикул '+id,'<p>'+esc(item.raw[9])+'</p><p><a target="_blank" rel="noopener noreferrer" href="https://www.wildberries.ru/catalog/'+id+'/detail.aspx">Карточка WB</a></p><p>Укажите размеры и вес одной единицы <b>с упаковкой</b>. Значения применятся ко всем позициям этого артикула.</p><form id="packForm"><div class="packInputs">'+packFields.map((k,i)=>'<label>'+['Длина, см','Ширина, см','Высота, см','Вес, кг'][i]+'<input required inputmode="decimal" name="'+k+'" value="'+esc(d[k]??'')+'"></label>').join('')+'</div><p id="packError" class="partial"></p><div class="spread"><button type="button" id="listAgain">К списку</button><button type="submit" class="primary">Сохранить</button></div></form>');
+ $('listAgain').onclick=showPackages;
+ $('packForm').onsubmit=e=>{
+  e.preventDefault();const p=Object.fromEntries(packFields.map(k=>[k,Number(e.target.elements[k].value.trim().replace(',','.'))]));
+  if(!complete(p)){$('packError').textContent='Укажите четыре положительных числа.';return}
+  packCache.set(id,{...p,manual:true,ts:Date.now()});packErrors.delete(id);packNotice='';persistPacks();showTable();showPackages()
+ }
+}
+function showPackages(){
+ const list=Array.from(split(packRows,x=>x.raw[8]),([id,items])=>({id,items,d:packaging(id)})).sort((a,b)=>Number(complete(a.d))-Number(complete(b.d))||b.items.length-a.items.length);
+ modal('ВГХ по артикулам','<div class="row"><input type="search" class="search" id="packSearch" placeholder="Артикул или название"><label><input id="missingOnly" type="checkbox"> Только без ВГХ</label></div><p class="sub">Сначала товары без полных данных. Нажмите на артикул, чтобы заполнить или исправить ВГХ.</p><div class="alllist" id="packItems"></div>');
+ function refresh(){
+  const q=$('packSearch').value.toLowerCase().trim();
+  $('packItems').innerHTML=list.filter(g=>(!$('missingOnly').checked||!complete(g.d))&&(g.id+' '+g.items[0].raw[9]).toLowerCase().includes(q)).map(({id,items,d})=>{
+   const info=complete(d)?[d.l,d.w,d.h].map(fmtPack).join(' × ')+' см · '+fmtPack(d.kg)+' кг/шт. · '+(d.manual?'вручную':'WB'):packErrors.get(id)||'Нет полных ВГХ';
+   return '<button class="packItem" '+(validArticle(id)&&!snap.demo?'data-pack="'+id+'"':'disabled')+'><span class="spread"><b>'+esc(id||'Без артикула')+' · '+items.length+' шт.</b><span>'+(complete(d)?esc(fmtPack(litres(d)*items.length)+' л · '+fmtPack(d.kg*items.length)+' кг'):'Не учтено')+'</span></span><span>'+esc(items[0].raw[9])+'</span><small>'+esc(info)+'</small></button>'
+  }).join('')||'<p>Нет подходящих товаров</p>'
+ }
+ $('packItems').onclick=e=>{const btn=e.target.closest('[data-pack]');if(btn)packEditor(btn.dataset.pack)};
+ $('packSearch').oninput=refresh;$('missingOnly').onchange=refresh;refresh()
+}
+$('calcFleet').onclick=requestPackages;
+$('stopFleet').onclick=()=>{stopPacks();showTable()};
+$('packList').onclick=()=>{if(packJob){stopPacks();showTable()}showPackages()};
+
+const cols=[0,7,13,9,15,4,3,17,16,10,6,5,8,20,21,1,11,12,2,14,18,19],headers=[...fields,'Опоздание, дн.','Категория','Город','Объём, л','Вес, кг'];headers[6]='SRID';headers[15]='Сумма, ₽';headers[8]='Артикул';
+function cell(x,k){if(k===20||k===21){const d=packaging(x.raw[8]);return complete(d)?(k===20?litres(d):d.kg):null}return k===17?daysLate(x):k===18?x.category:k===19?x.city:k===15?x.money:x.raw[k]}
+function textCell(x,k){let val=cell(x,k);if(k===20||k===21)return val==null?'—':fmtPack(val);return [0,1,3,4].includes(k)?date(val):k===15?n(val):k===17?(eligible(x)?val:'—'):val||'—'}
 function detail(x){
  const info=cols.filter(k=>k!==19||x.city).map(k=>'<div class="dataLine"><span>'+esc(headers[k])+'</span><b>'+esc(textCell(x,k))+'</b></div>').join('');
  modal('Позиция · счёт '+x.bill,info)
@@ -248,6 +416,7 @@ function matches(){
 }
 function showTable(){
  const found=matches(),length=found.length,size=50;page=Math.min(page,Math.max(0,Math.ceil(length/size)-1));
+ updateLoad(found);
  $('dtitle').textContent=drill?.title||'Все позиции';setDetailSummary(found);
  $('chips').innerHTML=(drill?'<button id="removeDrill">'+esc(drill.title)+' ×</button>':'')+'<small>Нажмите на строку, чтобы увидеть все поля. Отмены и неподборы не участвуют в расчёте опозданий. Срок проверен на '+date($('asof').value||today())+'.</small>';
  if(drill)$('removeDrill').onclick=()=>{drill=null;page=0;showTable()};
@@ -280,10 +449,10 @@ for(const k of [...Object.keys(names),'start','end','asof'])$(k).onchange=()=>{
 $('quick').onclick=e=>{const d=e.target.dataset.days;if(d===undefined)return;if(drill?.key==='date')drill=null;selectTab('quick','days',d);$('end').value=maxDate;$('start').value=+d?iso(Date.parse(maxDate)-(+d-1)*day):minDate;page=0;render()};
 $('units').onclick=e=>{if(e.target.dataset.unit){mode=e.target.dataset.unit;selectTab('units','unit',mode);render()}};
 $('basis').onclick=e=>{if(e.target.dataset.basis){basis=e.target.dataset.basis;selectTab('basis','basis',basis);render()}};
-$('help').onclick=()=>modal('Как читать дашборд','<p><b>Данные.</b> Нужен первый лист XLSX «Полотно заказов» с одной строкой на SRID. Новый файл заменяет предыдущий срез целиком. Файлы обрабатываются в браузере. Последняя выгрузка сохраняется на этом устройстве в текущем профиле браузера. Её можно удалить внизу страницы. Для переноса используйте «Сохранить HTML с данными».</p><p><b>Период.</b> Фильтр по дате заказа включительно. Быстрые периоды отсчитываются от последнего заказа в файле. Статусы соответствуют выгрузке, не пересчитываются на прошлую дату.</p><p><b>Позиции и заказы.</b> Позиция = один SRID, заказ = уникальное поле «Заказ», а не счёт. Фильтры сначала отбирают позиции. Если у выбранных позиций одного заказа разные статусы, в режиме заказов это «Разные статусы». Для схем, регионов и категорий действует то же правило. Сумма включает отмены и возвраты, это не выручка.</p><p><b>Отмены и неподборы.</b> Сгруппированы по названию статуса. Отдельных причин в исходной выгрузке нет. Возврат не считается отменой. В режиме «Заказы» группа не включает заказы со смешанными статусами.</p><p><b>Опоздания.</b> Всегда в позициях. Сравниваем даты без времени. Если есть факт, считаем только факт позже плана. Если факта нет, план должен быть раньше контрольной даты (сегодня по Москве по умолчанию). Без плана позиция не участвует. Отмены и неподборы исключены из числа опоздавших и из базы для процента. В таблице и CSV для них стоит прочерк. Это статичный файл: для актуальных статусов нужна свежая выгрузка.</p><p><b>Диаграммы.</b> Доля считается по количеству или сумме выбранной группы. Для категорий без отдельной колонки используются ключевые слова в названии. СГТ FBW и FBW объединены. Исходная схема видна в строке.</p>');
+$('help').onclick=()=>modal('Как читать дашборд','<p><b>Данные.</b> Нужен первый лист XLSX «Полотно заказов» с одной строкой на SRID. Новый файл заменяет предыдущий срез целиком. Файлы обрабатываются в браузере. Последняя выгрузка сохраняется на этом устройстве в текущем профиле браузера. Её можно удалить внизу страницы. Для переноса используйте «Сохранить HTML с данными».</p><p><b>Период.</b> Фильтр по дате заказа включительно. Быстрые периоды отсчитываются от последнего заказа в файле. Статусы соответствуют выгрузке, не пересчитываются на прошлую дату.</p><p><b>Позиции и заказы.</b> Позиция = один SRID, заказ = уникальное поле «Заказ», а не счёт. Фильтры сначала отбирают позиции. Если у выбранных позиций одного заказа разные статусы, в режиме заказов это «Разные статусы». Для схем, регионов и категорий действует то же правило. Сумма включает отмены и возвраты, это не выручка.</p><p><b>Отмены и неподборы.</b> Сгруппированы по названию статуса. Отдельных причин в исходной выгрузке нет. Возврат не считается отменой. В режиме «Заказы» группа не включает заказы со смешанными статусами.</p><p><b>Опоздания.</b> Всегда в позициях. Сравниваем даты без времени. Если есть факт, считаем только факт позже плана. Если факта нет, план должен быть раньше контрольной даты (сегодня по Москве по умолчанию). Без плана позиция не участвует. Отмены и неподборы исключены из числа опоздавших и из базы для процента. В таблице и CSV для них стоит прочерк. Это статичный файл: для актуальных статусов нужна свежая выгрузка.</p><p><b>Транспорт.</b> В детализации выберите нужные позиции, затем «Рассчитать транспорт». Только артикулы запрашиваются у WB, без номеров заказов и счетов. Берём ВГХ с упаковкой. Данные WB хранятся в этом браузере 7 дней, ручные значения до удаления. Позиции без полных данных в расчёт не входят. Для двух вариантов машин отдельно размещаем целые коробки, начиная с самых крупных, проверяя вес и объём. Это оценка, а не план рейсов. Чтобы считать только будущую доставку, отберите нужные статусы.</p><p><b>Диаграммы.</b> Доля считается по количеству или сумме выбранной группы. Для категорий без отдельной колонки используются ключевые слова в названии. СГТ FBW и FBW объединены. Исходная схема видна в строке.</p>');
 const embedded=JSON.parse($('snapshot').textContent);
 const storageKey='sgt-b2b:'+location.pathname.replace(/index\.html$/,'');
-async function storage(op,value){
+async function storage(op,value,key=storageKey){
  const db=await new Promise((resolve,reject)=>{
   const req=indexedDB.open('sgt-b2b-reports',1);
   req.onupgradeneeded=()=>req.result.createObjectStore('reports');
@@ -293,7 +462,7 @@ async function storage(op,value){
  try{
   return await new Promise((resolve,reject)=>{
    const tx=db.transaction('reports',op==='get'?'readonly':'readwrite'),store=tx.objectStore('reports');
-   const request=op==='put'?store.put(value,storageKey):op==='delete'?store.delete(storageKey):store.get(storageKey);
+   const request=op==='put'?store.put(value,key):op==='delete'?store.delete(key):store.get(key);
    tx.oncomplete=()=>resolve(request.result);tx.onabort=()=>reject(tx.error)
   })
  }finally{db.close()}
@@ -315,7 +484,8 @@ async function loadReport(data){
 async function init(){
  $('load').disabled=true;clearNavigation();
  try{
-  const saved=await storage('get');
+  const [saved,packs]=await Promise.all([storage('get'),storage('get',null,storageKey+':packages').catch(()=>null)]);
+  if(Array.isArray(packs))packCache=new Map(packs.filter(([id,d])=>validArticle(id)&&d&&Number.isFinite(d.ts)&&(d.manual||Date.now()-d.ts<7*86400000)));
   if(saved){use(saved);rememberSource();storageInfo(true)}
   else use(embedded||demo())
  }catch{
@@ -323,11 +493,11 @@ async function init(){
  }finally{$('load').disabled=false}
 }
 $('clearData').onclick=()=>{
- modal('Удалить сохранённую выгрузку?', '<p>Удалится только копия из этого браузера. Исходный Excel останется на компьютере. '+(embedded?'Откроется встроенный отчёт.':'Откроются демоданные.')+'</p><div class="row"><button id="keep">Отмена</button><button class="primary" id="confirmClear">Удалить копию</button></div>');
+ modal('Удалить сохранённую выгрузку?', '<p>Удалятся копия отчёта и сохранённые ВГХ из этого браузера. Исходный Excel останется на компьютере. '+(embedded?'Откроется встроенный отчёт.':'Откроются демоданные.')+'</p><div class="row"><button id="keep">Отмена</button><button class="primary" id="confirmClear">Удалить копию</button></div>');
  $('keep').onclick=()=>$('modal').close();
  $('confirmClear').onclick=async()=>{
   $('confirmClear').disabled=true;
-  try{await storage('delete');$('modal').close();clearNavigation();use(embedded||demo());storageInfo(false);window.scrollTo(0,0)}
+  try{stopPacks();await packSaving;await storage('delete',null,storageKey+':packages');packCache.clear();await storage('delete');$('modal').close();clearNavigation();use(embedded||demo());storageInfo(false);window.scrollTo(0,0)}
   catch{modal('Не удалось удалить копию','<p>Проверьте доступ к хранилищу браузера.</p>')}
  }
 };
