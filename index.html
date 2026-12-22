@@ -27,12 +27,14 @@
 .checkMetric strong{font-size:18px;letter-spacing:-.4px;white-space:nowrap}
 .checkHeader{gap:14px}
 @media(max-width:540px){.checkHeader{gap:6px 12px}.checkMetric{padding:6px 9px}.checkMetric strong{font-size:16px}}
+.filters select{ text-overflow:ellipsis }
+@media(min-width:1081px){#charts>.panel:last-child:nth-child(odd){grid-column:1/-1}#charts>.panel:last-child:nth-child(odd) .timeplot{max-width:930px;margin-inline:auto}}
 </style></head>
 <body>
 <header><div class="wrap spread top"><div class="row"><div class="brand"><span class="wb">WB</span> B2B</div><nav><button id="home" class="sel">Обзор</button><button id="registry">Детализация</button></nav></div><div class="row headtools"><small class="source" id="source"></small><button class="help" id="help" title="Как считаются показатели" aria-label="Как считаются показатели">?</button><button class="primary" id="load">Загрузить Excel</button><input id="file" type="file" hidden accept=".xlsx"></div></div></header>
 <main class="wrap base">
 <div class="hero spread"><div><div class="row checkHeader"><h1>Заказы СГТ</h1><span class="checkMetric" title="Сумма выбранных позиций / количество уникальных заказов. Учитываются все выбранные статусы, включая отмены.">Средний чек <strong id="avgCheck">—</strong></span></div><p id="subtitle" class="sub"></p></div><div class="row dates"><div class="tabs" id="quick"><button data-days="7">7 дней</button><button data-days="30">30 дней</button><button class="sel" data-days="0">Весь период</button></div><input id="start" type="date" aria-label="Дата заказа с"><span>–</span><input id="end" type="date" aria-label="Дата заказа по"></div></div>
-<div class="spread filters"><div class="row"><select id="geo" aria-label="Регион"></select><select id="scheme" aria-label="Схема"></select><select id="category" aria-label="Категория"></select><select id="status" aria-label="Статус"></select><button class="link" id="reset">Сбросить</button></div><div class="tabs" id="units"><button data-unit="pos" class="sel">Позиции</button><button data-unit="ord">Заказы</button></div></div>
+<div class="spread filters"><div class="row"><select id="geo" aria-label="Регион"></select><select id="scheme" aria-label="Схема"></select><select id="family" aria-label="Общая категория"></select><select id="category" aria-label="Подкатегория"></select><select id="status" aria-label="Статус"></select><button class="link" id="reset">Сбросить</button></div><div class="tabs" id="units"><button data-unit="pos" class="sel">Позиции</button><button data-unit="ord">Заказы</button></div></div>
 <div id="msg" role="status" hidden class="notice"></div>
 <div id="overview">
 <div id="kpis" class="stats"></div>
@@ -61,13 +63,53 @@ const date=s=>s?s.split('-').reverse().join('.'):'—', iso=d=>new Date(d).toISO
 const paths={upload:'M12 16V3m-5 5 5-5 5 5M4 14v6h16v-6',box:'M3 7l9-5 9 5v10l-9 5-9-5ZM3 7l9 5 9-5M12 12v10M8 5l9 5',done:'M21 12a9 9 0 1 1-4-7M8 11l4 4 9-10',truck:'M2 5h12v12H7m-4 0H2V5m12 4h4l4 5v3h-2m-6 0h2M7 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0m13 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0',cancel:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M9 9l6 6m0-6-6 6',other:'M3 5h18M3 12h18M3 19h18'};
 function icon(k){return '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[k]+'"/></svg>'}
 if(!$('load').querySelector('svg'))$('load').insertAdjacentHTML('afterbegin',icon('upload'));
-const palette=['#7739d9','#2da6cd','#11ad90','#f0a330','#ee627e','#8273f1','#76b45c','#9ba3b7'];
+const palette=['#7739d9','#2da6cd','#11ad90','#f0a330','#ee627e','#8273f1','#76b45c','#9ba3b7','#bd559d','#c27641'];
 const mix='Разные статусы',cancel=s=>/отмен|не[\s-]*подбор/i.test(s);
 function group(s){return cancel(s)?'cancel':/^доставлен(о|а|ы)?$/i.test(s)?'done':/^в пути/i.test(s)?'truck':'other'}
 function color(s){return ({'Создан':'#e9a23c','Возврат бракованного товара':'#9a79c8','Неподбор':'#ef5471','Неподбор от МП':'#fa866e','Форс-отмена':'#bf3865',[mix]:'#858ea6'})[s]||({truck:'#5180ef',done:'#12aa90',cancel:'#ef5471',other:'#9a79c8'})[group(s)]}
+// От более точных совпадений к общим: мебель для техники не является техникой.
 const categories=[
-['Телевизоры',/телевизор/],['Холодильники и морозильники',/холодиль|морозиль|винный шкаф/],['Стиральные и сушильные машины',/стиральн|сушильн/],['Посудомоечные машины',/посудомоеч|пмм/],['Плиты и духовые шкафы',/духов[а-я]+ шкаф|плита |варочная/],['Диваны и кресла',/диван|кресл/],['Кровати и матрасы',/кроват|матрас|раскладуш|тахта/],['Столы и столешницы',/столешниц|(^| )стол( |$|[-ы])|верстак/],['Хранение и корпусная мебель',/шкаф|комод|тумб|антресол|пенал|стеллаж|стенка |прихожая|ресепш|кухн[яи]|модуль |гардероб|примерочн|вешалк/],['Лестницы и стремянки',/стремян|лестниц/],['Сантехника',/ванн|душев|унитаз|инсталляц|раковин/],['Аудиотехника',/колонка|акустич|музыкальный центр/],['Сад и техника',/снегоубор|садов|шатер|бассейн|генератор|компрессор|домкрат|штакетник|шезлонг|газонокос/],['Климат и отопление',/радиатор|кондиционер|сплит-систем|котел|завеса|обогреват/],['Интерьер и декор',/зеркало|штор|елка |жалюзи|ковер/],['Спорт',/беговая|тренажер|турник|баскетбол|гантел/],['Строительство и ремонт',/покрытие|козырек|профил|акриловый|дверь |утеплит/]];
-function category(s){return categories.find(([,re])=>re.test(s.toLowerCase().replaceAll('ё','е')))?.[0]||'Не распознано'}
+ ['Мебель','Хранение и корпусная мебель',/тумб|пенал|антресол|кухонн[а-я]* гарнитур|шкаф для |шкаф под |модуль для |гардероб/],
+ ['Мебель','Стулья и табуреты',/(^|[^а-я])(стул(ья|а|ы|ов)?|табурет[а-я]*)([^а-я]|$)/],
+ ['Мебель','Садовая мебель',/садов[а-я]+ мебел|шезлонг/],
+ ['Мебель','Диваны и кресла',/диван|кресл/],
+ ['Мебель','Кровати и матрасы',/кроват|матрас|раскладуш|тахта/],
+ ['Инструменты и оборудование','Верстаки и инструменты',/верстак|инструмент|ледоруб/],
+ ['Мебель','Столы и столешницы',/столешниц|(^| )стол( |$|[-ы])/],
+ ['Дом и сад','Интерьер и декор',/зеркал|интерьер|елка |жалюзи|ковер|рулонн[а-я]+ штор/],
+ ['Электроника','Проекторы и экраны',/проектор/],
+ ['Электроника','Телевизоры',/телевизор|смарт[- ]?тв/],
+ ['Строительство и ремонт','Строительные материалы',/стенов[а-я]+ панел|акустическ[а-я]+ (реечн[а-я]+ )?панел/],
+ ['Электроника','Аудиотехника',/колонк[аи]|акустич|музыкальный центр|аудиотех|синтезатор/],
+ ['Электроника','Оргтехника и компьютеры',/принтер|мфу|бесперебойн|ибп|оргтехник|монитор|компьютер|ноутбук/],
+ ['Бытовая техника','Холодильники и морозильники',/холодиль|морозиль|винный шкаф/],
+ ['Бытовая техника','Стиральные и сушильные машины',/стиральн|[cс]ушильн/],
+ ['Бытовая техника','Посудомоечные машины',/посудомоеч|пмм/],
+ ['Бытовая техника','Плиты и духовые шкафы',/духов[а-я]+ шкаф|(^| )плит[аы]( |$)|варочн/],
+ ['Бытовая техника','Пылесосы',/пылесос/],
+ ['Бытовая техника','Климат и отопление',/радиатор|кондиционер|сплит[- ]систем|котел|завеса|обогреват|климат|отоплен|печь для бани/],
+ ['Мебель','Хранение и корпусная мебель',/шкаф|комод|стеллаж|стенка |прихожая|ресепш|кухн[яи]|модуль |примерочн|вешалк|стойка для одежды/],
+ ['Строительство и ремонт','Лестницы и стремянки',/стремян|лестниц/],
+ ['Строительство и ремонт','Сантехника',/сантех|ванн|душев|унитаз|инсталляц|раковин/],
+ ['Строительство и ремонт','Строительные материалы',/строитель|покрытие|козырек|профил|акриловый|двер[ьи]|утеплит|штакетник/],
+ ['Инструменты и оборудование','Двигатели и оборудование',/генератор|компрессор|домкрат|двигател|мотопомп|рохля|гидравлическ[а-я]+ тележк|тележк[а-я]+ гидравлическ/],
+ ['Дом и сад','Сад и техника',/снегоубор|садов|шатер|бассейн|газонокос|скрепер|скребок для снега/],
+ ['Дом и сад','Интерьер и декор',/штор|декор/],
+ ['Спорт и отдых','Спорт',/беговая|тренажер|турник|баскетбол|гантел|батут|спорт|велосипед/],
+ ['Спорт и отдых','Туризм',/палатк|кемпинг|туризм/],
+ ['Прочее','Офисные принадлежности',/магнитно-маркерн|офисные принадлежности/],
+ ['Прочее','Автотовары',/фаркоп|автотовар/],
+ ['Прочее','Кронштейны',/кронштейн/]
+];
+const normalizeCategory=s=>s.toLowerCase().replaceAll('ё','е').replace(/\s+/g,' ').trim();
+const parentByName=new Map(categories.flatMap(([parent,child])=>[[normalizeCategory(child),parent],[normalizeCategory(parent),parent]]));
+function classify(title,detail='',parent=''){
+ const match=s=>{const text=normalizeCategory(s);return categories.find(([, ,re])=>re.test(text))};
+ const item=match(title);
+ const category=detail||item?.[1]||'Не распознано';
+ const family=parent||parentByName.get(normalizeCategory(category))||(detail&&match(detail)?.[0])||item?.[0]||'Прочее';
+ return {family,category,inferred:!detail,estimatedFamily:!parent}
+}
 
 const fields=['Дата заказа','Дата оплаты','Неделя оплаты','Дата доставки','Плановая доставка','Заказ','srid','Счёт','nm_id','Название товара','Схема','Оплачен','Статус (id)','Статус','Заказы, шт','Заказы, ₽','Регион доставки'];
 function parseDate(v){
@@ -82,7 +124,10 @@ function convert(data){
  const missing=[0,3,4,5,6,7,9,10,13,14,15,16].filter(i=>idx[i]<0);
  if(missing.length)throw Error('Нет колонок: '+missing.map(i=>fields[i]).join(', ')+'. Выберите «Полотно заказов» в формате XLSX.');
  let seen=new Set(),out=[],total=null;
- const city=headers.findIndex(x=>['город','город доставки'].includes(key(x))),cat=headers.findIndex(x=>['категория','категория товара','предмет'].includes(key(x)));
+ const city=headers.findIndex(x=>['город','город доставки'].includes(key(x))),cat=headers.findIndex(x=>['подкатегория','предмет'].includes(key(x)));
+ const generic=headers.findIndex(x=>['категория','категория товара'].includes(key(x)));
+ const parent=headers.findIndex(x=>['общая категория','родительская категория','группа товаров'].includes(key(x)));
+ const detailCol=cat>=0?cat:generic,parentCol=parent>=0?parent:cat>=0?generic:-1;
  for(const [i,row] of data.entries()){
   if(!i)continue;
   const r=idx.map(j=>String(row[j]??'').trim()),money=Number(r[15].replace(/\s/g,'').replace(',','.')),rid=r[6];
@@ -90,7 +135,7 @@ function convert(data){
   if(!rid||!r[5]||!r[0]||!r[15]||!Number.isFinite(money)||money<0||Number(r[14])!==1)throw Error('Проверьте строку '+(i+1)+': нужны заказ, дата, сумма и одна позиция на SRID.');
   if(seen.has(rid))throw Error('Повтор SRID в строке '+(i+1)+'. Проверьте выгрузку, чтобы не задвоить сумму.');seen.add(rid);
   for(const k of [0,1,3,4])r[k]=parseDate(r[k]);
-  out.push({raw:r,order:r[5],rid,bill:r[7],date:r[0],plan:r[4],fact:r[3],status:r[13]||'Без статуса',money,scheme:r[10].replace(/^СГТ\s+/i,'')||'Без схемы',geo:r[16]||'Без региона',city:city>=0?String(row[city]||'Без города'):'',category:cat>=0?String(row[cat]||'Без категории'):category(r[9]),inferred:cat<0});
+  out.push({raw:r,order:r[5],rid,bill:r[7],date:r[0],plan:r[4],fact:r[3],status:r[13]||'Без статуса',money,scheme:r[10].replace(/^СГТ\s+/i,'')||'Без схемы',geo:r[16]||'Без региона',city:city>=0?String(row[city]||'Без города'):'',...classify(r[9],String(row[detailCol]??'').trim(),String(row[parentCol]??'').trim())});
  }
  if(!out.length)throw Error('В таблице нет позиций.');
  if(total&&(total[0]!==out.length||Math.abs(total[1]-sum(out))>.01))throw Error('Сумма или количество не совпали со строкой итога. Текущие данные сохранены.');
@@ -128,14 +173,14 @@ async function readExcel(buffer){
  return data
 }
 let rows=[],filtered=[],units=[],mode='pos',basis='count',drill=null,page=0,sort=[0,-1],snap,actions=[],minDate,maxDate,detailMode=false;
-const unit=()=>mode==='ord'?'заказов':'позиций',names={geo:'Все регионы',scheme:'Все схемы',category:'Все категории',status:'Все статусы'};
+const unit=()=>mode==='ord'?'заказов':'позиций',names={geo:'Все регионы',scheme:'Все схемы',family:'Все категории',category:'Все подкатегории',status:'Все статусы'};
 function unique(a){return [...new Set(a)]}
 function split(a,fn){const m=new Map();for(const x of a){const k=fn(x);if(!m.has(k))m.set(k,[]);m.get(k).push(x)}return m}
 function combine(a){
  if(mode==='pos')return a;
  return Array.from(split(a,x=>x.order).values(),items=>{
   const o={items,money:sum(items),date:items[0].date,order:items[0].order};
-  for(const k of ['status','geo','category','scheme','city'])o[k]=items.every(x=>x[k]===items[0][k])?items[0][k]:({status:mix,geo:'Несколько регионов',category:'Несколько категорий',scheme:'Несколько схем',city:'Несколько городов'})[k];
+  for(const k of ['status','geo','family','category','scheme','city'])o[k]=items.every(x=>x[k]===items[0][k])?items[0][k]:({status:mix,geo:'Несколько регионов',family:'Несколько категорий',category:'Несколько подкатегорий',scheme:'Несколько схем',city:'Несколько городов'})[k];
   return o
  })
 }
@@ -161,15 +206,20 @@ $('close').onclick=()=>$('modal').close();
 function choices(id,all,label){
  const el=$(id);el.innerHTML='<option value="">'+label+'</option>'+unique(all.map(x=>x[id])).sort((a,b)=>a.localeCompare(b,'ru')).map(x=>'<option>'+esc(x)+'</option>').join('')
 }
+function syncCategories(previous=$('category').value){
+ const family=$('family').value,subset=family?rows.filter(x=>x.family===family):drill?.key==='family'?reportRows():rows;
+ choices('category',subset,names.category);
+ $('category').value=subset.some(x=>x.category===previous)?previous:''
+}
 function use(data){
  stopPacks();packRows=[];packNotice='';packErrors.clear();
  const next=convert(data.data);rows=next;snap=data;
  const dates=rows.map(x=>x.date).sort();minDate=dates[0];maxDate=dates.at(-1);
  $('source').textContent=data.demo?'Демонстрационные данные':('Выгрузка · '+date(data.loaded));$('source').title=data.name;
- for(const [key,title] of Object.entries(names))choices(key,rows,title);
+ for(const [key,title] of Object.entries(names))if(key!=='category')choices(key,rows,title);
  $('asof').value=today();$('save').hidden=!!data.demo;reset()
 }
-function reset(){for(const key in names)$(key).value='';$('start').value=minDate;$('end').value=maxDate;$('search').value='';drill=null;page=0;selectTab('quick','days','0');render()}
+function reset(){for(const key in names)$(key).value='';drill=null;syncCategories('');$('start').value=minDate;$('end').value=maxDate;$('search').value='';page=0;selectTab('quick','days','0');render()}
 function selectTab(id,k,x){for(const btn of $(id).children)btn.classList.toggle('sel',btn.dataset[k]===x)}
 function view(on){
  if(!on)stopPacks();
@@ -182,11 +232,11 @@ function openRows(title,select=null,key=''){
  if(detailMode)return;
  overviewState={values:controls.map(k=>[k,$(k).value]),quick:$('quick').querySelector('.sel')?.dataset.days??'',y:window.scrollY};
  try{history.pushState({sgtDetail:true},'','#details')}catch{}
- $('modal').close();drill=select?{title,select,key}:null;page=0;$('search').value='';view(true);showTable();window.scrollTo(0,0)
+ $('modal').close();drill=select?{title,select,key}:null;page=0;$('search').value='';view(true);if(key==='family')syncCategories();showTable();window.scrollTo(0,0)
 }
 function restoreOverview(){
  const saved=overviewState;overviewState=null;view(false);
- if(saved){for(const [k,v] of saved.values)$(k).value=v;selectTab('quick','days',saved.quick)}
+ if(saved){for(const [k,v] of saved.values){if(k==='category')syncCategories(v);else $(k).value=v}selectTab('quick','days',saved.quick)}
  render();window.scrollTo(0,saved?.y||0)
 }
 function goBack(){
@@ -237,7 +287,7 @@ function render(){
   return '<button '+bind(()=>openRows(label,select))+'><span class="label">'+label+'</span><div class="numline" style="margin:0"><strong class="'+cl+'">'+n(a.length)+'</strong><span class="hint">'+rub(sum(a))+'</span></div><small>'+hint+'</small>'+delaySummary(a)+'</button>'
  }).join('');
  $('first').innerHTML=plot('Статусы','status',mode==='ord'?'Заказы с разными статусами выделены отдельно':'По каждой позиции заказа')+reasons();
- $('charts').innerHTML=plot('Категории товаров','category',rows[0].inferred?'Оценка по названию товара, не категории WB':'Из выгрузки')+plot('Регионы доставки','geo','По адресу получателя')+plot('Схемы продаж','scheme','СГТ FBW и FBW объединены в FBW')+(rows[0].city?plot('Города доставки','city','Из выгрузки'):'')+timeline();
+ $('charts').innerHTML=plot('Общие категории','family',rows.some(x=>x.estimatedFamily)?'Оценка по типу и названию товара, не справочник WB':'Из выгрузки')+plot('Подкатегории товаров','category',rows.some(x=>x.inferred)?'Оценка по названию товара':'Из выгрузки')+plot('Регионы доставки','geo','По адресу получателя')+plot('Схемы продаж','scheme','СГТ FBW и FBW объединены в FBW')+(rows[0].city?plot('Города доставки','city','Из выгрузки'):'')+timeline();
  if(detailMode)showTable()
 }
 function groups(a,key){
@@ -247,7 +297,7 @@ function head(){return '<div class="leg head"><span>Группа</span><span>'+(
 function legend(list,total){return head()+list.map(g=>'<button class="leg" '+bind(()=>openGroup(g))+'><span class="dotlabel"><i class="dot" style="--c:'+g.c+'"></i>'+esc(g.name)+'</span><b>'+n(g.count)+'</b><span class="share">'+pct(g[basis],total)+'</span><span>'+n(g.money)+'</span></button>').join('')}
 function compact(v){return v>=1e6?n(+(v/1e6).toFixed(2))+' млн':v>=1e3?n(+(v/1000).toFixed(1))+' тыс.':n(v)}
 function plot(title,key,caption){
- let gs=groups(units,key),total=basis==='money'?sum(units):units.length,cut=key==='status'?8:5,list=gs.slice(0,cut);
+ let gs=groups(units,key),total=basis==='money'?sum(units):units.length,cut=key==='family'?9:key==='status'?8:5,list=gs.slice(0,cut);
  if(gs.length>cut+1){let rest=gs.slice(cut).flatMap(g=>g.items);list.push({key,keys:new Set(gs.slice(cut).map(g=>g.name)),name:'Другие ('+(gs.length-cut)+')',count:rest.length,money:sum(rest),items:rest,c:'#abb2c7'})}else list=gs;
  const all=gs.length>cut+1?'<button class="link tiny" '+bind(()=>modal(title,'<div class="alllist">'+legend(gs,total)+'</div>'))+'>Все группы ('+gs.length+')</button>':'';
  let start=0,parts='';
@@ -430,8 +480,8 @@ $('calcFleet').onclick=requestPackages;
 $('stopFleet').onclick=()=>{stopPacks();showTable()};
 $('packList').onclick=()=>{if(packJob){stopPacks();showTable()}showPackages()};
 
-const cols=[0,7,13,9,15,4,3,17,16,10,6,5,8,20,21,1,11,12,2,14,18,19],headers=[...fields,'Опоздание, дн.','Категория','Город','Объём, л','Вес, кг'];headers[6]='SRID';headers[15]='Сумма, ₽';headers[8]='Артикул';
-function cell(x,k){if(k===20||k===21){const d=packaging(x.raw[8]);return complete(d)?(k===20?litres(d):d.kg):null}return k===17?daysLate(x):k===18?x.category:k===19?x.city:k===15?x.money:x.raw[k]}
+const cols=[0,7,13,9,15,4,3,17,16,10,6,5,8,20,21,1,11,12,2,14,22,18,19],headers=[...fields,'Опоздание, дн.','Подкатегория','Город','Объём, л','Вес, кг','Общая категория'];headers[6]='SRID';headers[15]='Сумма, ₽';headers[8]='Артикул';
+function cell(x,k){if(k===20||k===21){const d=packaging(x.raw[8]);return complete(d)?(k===20?litres(d):d.kg):null}return k===22?x.family:k===17?daysLate(x):k===18?x.category:k===19?x.city:k===15?x.money:x.raw[k]}
 function textCell(x,k){let val=cell(x,k);if(k===20||k===21)return val==null?'—':fmtPack(val);return [0,1,3,4].includes(k)?date(val):k===15?n(val):k===17?(eligible(x)?val:'—'):val||'—'}
 function detail(x){
  const info=cols.filter(k=>k!==19||x.city).map(k=>'<div class="dataLine"><span>'+esc(headers[k])+'</span><b>'+esc(textCell(x,k))+'</b></div>').join('');
@@ -439,7 +489,7 @@ function detail(x){
 }
 function matches(){
  const q=$('search').value.toLowerCase().trim();
- return reportRows().filter(x=>(!q||[...x.raw,x.category,x.city].join(' ').toLowerCase().includes(q))).sort((a,b)=>{
+ return reportRows().filter(x=>(!q||[...x.raw,x.family,x.category,x.city].join(' ').toLowerCase().includes(q))).sort((a,b)=>{
  const v=cell(a,sort[0]),w=cell(b,sort[0]);if(v==null||w==null)return (v==null)-(w==null);return sort[1]*(typeof v==='number'?v-w:String(v).localeCompare(String(w),'ru',{numeric:true}))
  })
 }
@@ -448,7 +498,7 @@ function showTable(){
  updateLoad(found);
  $('dtitle').textContent=drill?.title||'Все позиции';setDetailSummary(found);
  $('chips').innerHTML=(drill?'<button id="removeDrill">'+esc(drill.title)+' ×</button>':'')+'<small>Нажмите на строку, чтобы увидеть все поля. Отмены и неподборы не участвуют в расчёте опозданий. Срок проверен на '+date($('asof').value||today())+'.</small>';
- if(drill)$('removeDrill').onclick=()=>{drill=null;page=0;showTable()};
+ if(drill)$('removeDrill').onclick=()=>{drill=null;syncCategories();page=0;showTable()};
  const keys=cols.filter(k=>k!==19||rows[0].city);
  const current=found.slice(page*size,(page+1)*size);
  $('table').innerHTML='<table><thead><tr>'+keys.map(k=>'<th><button data-sort="'+k+'">'+headers[k]+(sort[0]===k?(sort[1]>0?' ▴':' ▾'):'')+'</button></th>').join('')+'</tr></thead><tbody>'+current.map((x,i)=>'<tr data-idx="'+i+'" tabindex="0">'+keys.map(k=>{
@@ -470,6 +520,7 @@ $('search').oninput=()=>{page=0;showTable()};
 $('home').onclick=$('back').onclick=goBack;$('registry').onclick=()=>openRows('Все позиции');
 $('reset').onclick=reset;
 for(const k of [...Object.keys(names),'start','end','asof'])$(k).onchange=()=>{
+ if(k==='family'){if(['category','family'].includes(drill?.key))drill=null;syncCategories()}
  if(!($('asof').value))$('asof').value=today();
  if(k==='start'||k==='end')selectTab('quick','days','');
  if(drill?.key===k||(drill?.key==='date'&&(k==='start'||k==='end')))drill=null;
@@ -478,7 +529,7 @@ for(const k of [...Object.keys(names),'start','end','asof'])$(k).onchange=()=>{
 $('quick').onclick=e=>{const d=e.target.dataset.days;if(d===undefined)return;if(drill?.key==='date')drill=null;selectTab('quick','days',d);$('end').value=maxDate;$('start').value=+d?iso(Date.parse(maxDate)-(+d-1)*day):minDate;page=0;render()};
 $('units').onclick=e=>{if(e.target.dataset.unit){mode=e.target.dataset.unit;selectTab('units','unit',mode);render()}};
 $('basis').onclick=e=>{if(e.target.dataset.basis){basis=e.target.dataset.basis;selectTab('basis','basis',basis);render()}};
-$('help').onclick=()=>modal('Как читать дашборд','<p><b>Данные.</b> Нужен первый лист XLSX «Полотно заказов» с одной строкой на SRID. Новый файл заменяет предыдущий срез целиком. Файлы обрабатываются в браузере. Последняя выгрузка сохраняется на этом устройстве в текущем профиле браузера. Её можно удалить внизу страницы. Для переноса используйте «Сохранить HTML с данными».</p><p><b>Период.</b> Фильтр по дате заказа включительно. Быстрые периоды отсчитываются от последнего заказа в файле. Статусы соответствуют выгрузке, не пересчитываются на прошлую дату.</p><p><b>Позиции и заказы.</b> Позиция = один SRID, заказ = уникальное поле «Заказ», а не счёт. Фильтры сначала отбирают позиции. Если у выбранных позиций одного заказа разные статусы, в режиме заказов это «Разные статусы». Для схем, регионов и категорий действует то же правило. Сумма включает отмены и возвраты, это не выручка.</p><p><b>Средний чек.</b> Делим сумму выбранных позиций на число уникальных заказов в выборке. Если отобрана часть заказа, учитываем только эту часть. В детализации расчёт охватывает все страницы с учётом поиска. Чтобы увидеть средний чек доставленных товаров, выберите статус «Доставлен».</p><p><b>Отмены и неподборы.</b> Сгруппированы по названию статуса. Отдельных причин в исходной выгрузке нет. Возврат не считается отменой. В режиме «Заказы» группа не включает заказы со смешанными статусами.</p><p><b>Опоздания.</b> Всегда в позициях. Сравниваем даты без времени. Если есть факт, считаем только факт позже плана. Если факта нет, план должен быть раньше контрольной даты (сегодня по Москве по умолчанию). Без плана позиция не участвует. Отмены и неподборы исключены из числа опоздавших и из базы для процента. В таблице и CSV для них стоит прочерк. Медиана и среднее учитывают только позиции с опозданием от одного календарного дня. Для доставленных считаем дни от плана до факта, для остальных — до контрольной даты. Общий показатель рассчитан по всем таким позициям, каждая имеет одинаковый вес. Медиана — середина отсортированного ряда задержек, для чётного числа позиций берём среднее двух центральных значений. Прочерк означает, что опозданий нет. Это статичный файл: для актуальных статусов нужна свежая выгрузка.</p><p><b>Транспорт.</b> В детализации выберите нужные позиции, затем «Рассчитать транспорт». Только артикулы запрашиваются у WB, без номеров заказов и счетов. Берём ВГХ с упаковкой. Данные WB хранятся в этом браузере 7 дней, ручные значения до удаления. Позиции без полных данных в расчёт не входят. Для двух вариантов машин отдельно размещаем целые коробки, начиная с самых крупных, проверяя вес и объём. Это оценка, а не план рейсов. Чтобы считать только будущую доставку, отберите нужные статусы.</p><p><b>Диаграммы.</b> Доля считается по количеству или сумме выбранной группы. Для категорий без отдельной колонки используются ключевые слова в названии. СГТ FBW и FBW объединены. Исходная схема видна в строке.</p>');
+$('help').onclick=()=>modal('Как читать дашборд','<p><b>Данные.</b> Нужен первый лист XLSX «Полотно заказов» с одной строкой на SRID. Новый файл заменяет предыдущий срез целиком. Файлы обрабатываются в браузере. Последняя выгрузка сохраняется на этом устройстве в текущем профиле браузера. Её можно удалить внизу страницы. Для переноса используйте «Сохранить HTML с данными».</p><p><b>Период.</b> Фильтр по дате заказа включительно. Быстрые периоды отсчитываются от последнего заказа в файле. Статусы соответствуют выгрузке, не пересчитываются на прошлую дату.</p><p><b>Позиции и заказы.</b> Позиция = один SRID, заказ = уникальное поле «Заказ», а не счёт. Фильтры сначала отбирают позиции. Если у выбранных позиций одного заказа разные статусы, в режиме заказов это «Разные статусы». Для схем, регионов и категорий действует то же правило. Сумма включает отмены и возвраты, это не выручка.</p><p><b>Средний чек.</b> Делим сумму выбранных позиций на число уникальных заказов в выборке. Если отобрана часть заказа, учитываем только эту часть. В детализации расчёт охватывает все страницы с учётом поиска. Чтобы увидеть средний чек доставленных товаров, выберите статус «Доставлен».</p><p><b>Отмены и неподборы.</b> Сгруппированы по названию статуса. Отдельных причин в исходной выгрузке нет. Возврат не считается отменой. В режиме «Заказы» группа не включает заказы со смешанными статусами.</p><p><b>Опоздания.</b> Всегда в позициях. Сравниваем даты без времени. Если есть факт, считаем только факт позже плана. Если факта нет, план должен быть раньше контрольной даты (сегодня по Москве по умолчанию). Без плана позиция не участвует. Отмены и неподборы исключены из числа опоздавших и из базы для процента. В таблице и CSV для них стоит прочерк. Медиана и среднее учитывают только позиции с опозданием от одного календарного дня. Для доставленных считаем дни от плана до факта, для остальных — до контрольной даты. Общий показатель рассчитан по всем таким позициям, каждая имеет одинаковый вес. Медиана — середина отсортированного ряда задержек, для чётного числа позиций берём среднее двух центральных значений. Прочерк означает, что опозданий нет. Это статичный файл: для актуальных статусов нужна свежая выгрузка.</p><p><b>Транспорт.</b> В детализации выберите нужные позиции, затем «Рассчитать транспорт». Только артикулы запрашиваются у WB, без номеров заказов и счетов. Берём ВГХ с упаковкой. Данные WB хранятся в этом браузере 7 дней, ручные значения до удаления. Позиции без полных данных в расчёт не входят. Для двух вариантов машин отдельно размещаем целые коробки, начиная с самых крупных, проверяя вес и объём. Это оценка, а не план рейсов. Чтобы считать только будущую доставку, отберите нужные статусы.</p><p><b>Диаграммы.</b> Доля считается по количеству или сумме выбранной группы. Выберите общую категорию, чтобы сузить список подкатегорий. Например, в «Мебель» входят диваны, столы и кровати. Если в файле нет готовых групп, определяем их по подкатегории и названию товара. Это оценка, а не справочник WB. Неопределённые товары попадают в «Прочее». СГТ FBW и FBW объединены. Исходная схема видна в строке.</p>');
 const embedded=JSON.parse($('snapshot').textContent);
 const storageKey='sgt-b2b:'+location.pathname.replace(/index\.html$/,'');
 async function storage(op,value,key=storageKey){
